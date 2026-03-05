@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crime Scene Camera Animator PRO v3</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        
+        /* 타자기체 폰트 설정 (사용자 지정 폰트가 없을 경우 기본 타자기체 폴백) */
+        @font-face {
+            font-family: 'KoreaFranceTypewriter';
+            src: local('Courier New'), local('Courier');
+            font-weight: normal;
+            font-style: normal;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0a0a0a;
+            color: #d1d1d1;
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        .typewriter {
+            font-family: 'KoreaFranceTypewriter', Courier, monospace;
+        }
+
+        canvas {
+            image-rendering: -webkit-optimize-contrast;
+            image-rendering: crisp-edges;
+            cursor: crosshair;
+        }
+
+        /* 씬 박스 스타일 */
+        .scene-box {
+            position: absolute;
+            border: 2px solid #ef4444;
+            background-color: rgba(239, 68, 68, 0.1);
+            pointer-events: auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            font-size: 14px;
+            box-shadow: 0 0 15px rgba(239, 68, 68, 0.2);
+            cursor: move;
+            transition: border-color 0.2s, background-color 0.2s;
+        }
+
+        .scene-box.selected {
+            border-color: #3b82f6;
+            background-color: rgba(59, 130, 246, 0.2);
+            box-shadow: 0 0 20px rgba(59, 130, 246, 0.4);
+            z-index: 10;
+        }
+
+        /* 크기 조절 핸들 */
+        .resize-handle {
+            position: absolute;
+            width: 14px;
+            height: 14px;
+            background-color: #3b82f6;
+            border-radius: 50%;
+            bottom: -7px;
+            right: -7px;
+            cursor: nwse-resize;
+            pointer-events: auto;
+            border: 2px solid white;
+        }
+
+        .recording-indicator {
+            display: flex;
+            align-items: center;
+            background-color: rgba(127, 29, 29, 0.6);
+            padding: 4px 8px;
+            border-radius: 6px;
+            border: 1px solid rgba(185, 28, 28, 0.5);
+            color: #ef4444;
+            font-size: 10px;
+            font-weight: bold;
+        }
+
+        .recording-dot {
+            width: 8px;
+            height: 8px;
+            background-color: #ef4444;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 6px;
+            animation: pulse 1s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.4; transform: scale(1.2); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+
+        .btn {
+            @apply px-5 py-2 rounded-xl font-semibold transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed;
+        }
+        .btn-primary { @apply bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-900/20; }
+        .btn-secondary { @apply bg-zinc-800 hover:bg-zinc-700 text-white; }
+        .btn-danger { @apply bg-red-600 hover:bg-red-500 text-white shadow-lg shadow-red-900/20; }
+        .btn-audio { @apply bg-amber-600 hover:bg-amber-500 text-white; }
+    </style>
+</head>
+<body class="flex flex-col">
+
+    <!-- 상단 패널 -->
+    <header class="p-4 bg-zinc-900/80 backdrop-blur-md border-b border-zinc-800 flex items-center justify-between z-50">
+        <div class="flex items-center space-x-4">
+            <h1 class="text-lg font-bold text-white flex items-center gap-3">
+                <span id="recording-status" class="hidden">
+                    <div class="recording-indicator"><span class="recording-dot"></span>REC</div>
+                </span>
+                <span class="typewriter tracking-tight uppercase">Crime Animator <span class="text-blue-500 text-sm">PRO v3</span></span>
+            </h1>
+            <div class="flex gap-2">
+                <input type="file" id="imageInput" accept="image/*" class="hidden">
+                <button onclick="document.getElementById('imageInput').click()" class="btn btn-primary text-xs">이미지 업로드</button>
+                
+                <input type="file" id="audioInput" accept="audio/*" class="hidden">
+                <button id="audioBtn" onclick="document.getElementById('audioInput').click()" class="btn btn-audio text-xs flex items-center gap-1">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                    오디오 업로드
+                </button>
+                
+                <button id="toggleGreenScreen" class="btn btn-secondary text-xs">그린스크린: OFF</button>
+            </div>
+        </div>
+        <div class="text-[10px] text-zinc-500 typewriter uppercase tracking-widest">
+            Mode: <span id="mode-text" class="text-zinc-300">편집 모드</span>
+        </div>
+    </header>
+
+    <!-- 중앙 캔버스 영역 -->
+    <main class="flex-1 relative overflow-hidden flex items-center justify-center bg-zinc-950">
+        <div id="editor-container" class="relative">
+            <canvas id="previewCanvas"></canvas>
+            <div id="scene-overlays" class="absolute inset-0"></div>
+        </div>
+        <!-- 고해상도 렌더링용 숨겨진 캔버스 (16:9) -->
+        <canvas id="renderCanvas" width="1920" height="1080" class="hidden fixed top-0 left-0 w-full h-full object-contain bg-black"></canvas>
+        <audio id="mainAudio" class="hidden"></audio>
+    </main>
+
+    <!-- 하단 컨트롤 영역 -->
+    <footer class="p-6 bg-zinc-900 border-t border-zinc-800 flex flex-col gap-4 z-50">
+        <div class="flex items-center justify-center gap-6">
+            <button id="playBtn" class="btn btn-secondary flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                재생 (Play)
+            </button>
+            <button id="nextBtn" class="btn btn-secondary disabled" disabled title="다음 씬으로 부드럽게 이동">
+                다음 단서 (Next)
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+            <div class="h-8 w-px bg-zinc-800 mx-2"></div>
+            <button id="recordBtn" class="btn btn-danger flex items-center gap-2 disabled" disabled>
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/></svg>
+                합성 녹화 (Record)
+            </button>
+            <button id="resetBtn" class="btn bg-zinc-900 hover:bg-zinc-800 text-[10px] text-zinc-500 uppercase tracking-tighter">전체 초기화</button>
+        </div>
+        <div id="status-msg" class="text-center text-xs text-zinc-500 typewriter max-w-2xl mx-auto italic">이미지와 오디오를 업로드하고 구역을 지정하세요. 녹화 시 오디오와 시점이 동기화됩니다.</div>
+    </footer>
+
+    <!-- 모달 레이어 -->
+    <div id="modal" class="fixed inset-0 bg-black/90 hidden items-center justify-center z-[100] backdrop-blur-sm">
+        <div class="bg-zinc-900 p-8 rounded-3xl max-w-xs w-full border border-zinc-800 text-center shadow-2xl">
+            <h2 id="modal-title" class="text-lg font-bold mb-2 text-white">알림</h2>
+            <p id="modal-body" class="mb-6 text-sm text-zinc-400 leading-relaxed">내용</p>
+            <button onclick="closeModal()" class="btn btn-primary w-full text-sm">확인</button>
+        </div>
+    </div>
+
+    <div id="confirmModal" class="fixed inset-0 bg-black/90 hidden items-center justify-center z-[100] backdrop-blur-sm">
+        <div class="bg-zinc-900 p-8 rounded-3xl max-w-xs w-full border border-zinc-800 text-center shadow-2xl">
+            <h2 class="text-lg font-bold mb-2 text-white">확인</h2>
+            <p id="confirm-body" class="mb-6 text-sm text-zinc-400 leading-relaxed">내용</p>
+            <div class="flex gap-2">
+                <button onclick="closeConfirm(false)" class="btn btn-secondary flex-1 text-sm">취소</button>
+                <button onclick="closeConfirm(true)" class="btn btn-danger flex-1 text-sm">확인</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        const imageInput = document.getElementById('imageInput');
+        const audioInput = document.getElementById('audioInput');
+        const mainAudio = document.getElementById('mainAudio');
+        const previewCanvas = document.getElementById('previewCanvas');
+        const renderCanvas = document.getElementById('renderCanvas');
+        const pCtx = previewCanvas.getContext('2d');
+        const rCtx = renderCanvas.getContext('2d');
+        const overlays = document.getElementById('scene-overlays');
+        const statusMsg = document.getElementById('status-msg');
+        
+        const playBtn = document.getElementById('playBtn');
+        const nextBtn = document.getElementById('nextBtn');
+        const recordBtn = document.getElementById('recordBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const toggleGreenScreen = document.getElementById('toggleGreenScreen');
+        const audioBtn = document.getElementById('audioBtn');
+
+        let sourceImg = new Image();
+        let scenes = [];
+        
+        // 인터랙션 상태
+        let isInteraction = false;
+        let interactionType = 'none'; // 'create', 'move', 'resize'
+        let selectedIdx = -1;
+        let startX, startY;
+        let initialSceneState = null;
+
+        let greenScreenActive = false;
+        let isPlaying = false;
+        let currentSceneIdx = 0;
+        let animationFrame;
+        let transitionStartTime = 0;
+        const transitionDuration = 1600; 
+        let isTransitioning = false;
+        
+        let camX = 0, camY = 0, camScale = 1;
+        let startCamState = {x: 0, y: 0, scale: 1};
+        let targetCamState = {x: 0, y: 0, scale: 1};
+
+        let mediaRecorder;
+        let recordedChunks = [];
+        let hasAudio = false;
+
+        // --- 수학 유틸리티 ---
+        function easeInOutQuint(t) {
+            return t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.pow(-2 * t + 2, 5) / 2;
+        }
+        function lerp(start, end, t) {
+            return start + (end - start) * t;
+        }
+
+        // --- UI 함수 ---
+        function showModal(title, body) {
+            document.getElementById('modal-title').innerText = title;
+            document.getElementById('modal-body').innerText = body;
+            document.getElementById('modal').classList.replace('hidden', 'flex');
+        }
+        window.closeModal = () => document.getElementById('modal').classList.replace('flex', 'hidden');
+
+        let onConfirmCallback = null;
+        function showConfirm(body, callback) {
+            document.getElementById('confirm-body').innerText = body;
+            document.getElementById('confirmModal').classList.replace('hidden', 'flex');
+            onConfirmCallback = callback;
+        }
+        window.closeConfirm = (res) => {
+            document.getElementById('confirmModal').classList.replace('flex', 'hidden');
+            if (res && onConfirmCallback) onConfirmCallback();
+        }
+        function updateStatus(msg) { statusMsg.innerText = msg; }
+
+        // --- 파일 로드 로직 ---
+        imageInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                sourceImg.onload = () => {
+                    initEditor();
+                    updateStatus("이미지 로드 완료. 드래그하여 구역을 만들거나, 기존 구역을 클릭하여 편집하세요.");
+                    recordBtn.disabled = false;
+                };
+                sourceImg.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        };
+
+        audioInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const url = URL.createObjectURL(file);
+            mainAudio.src = url;
+            hasAudio = true;
+            audioBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> 오디오 준비됨`;
+            audioBtn.classList.replace('bg-amber-600', 'bg-green-700');
+            updateStatus("오디오가 준비되었습니다. '합성 녹화' 버튼을 눌러보세요.");
+        };
+
+        function initEditor() {
+            const maxW = window.innerWidth * 0.85;
+            const maxH = window.innerHeight * 0.65;
+            const ratio = sourceImg.width / sourceImg.height;
+            
+            if (ratio > maxW / maxH) {
+                previewCanvas.width = maxW;
+                previewCanvas.height = maxW / ratio;
+            } else {
+                previewCanvas.height = maxH;
+                previewCanvas.width = maxH * ratio;
+            }
+            drawPreview();
+            scenes = [];
+            renderOverlays();
+        }
+
+        function drawPreview() {
+            pCtx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+            pCtx.drawImage(sourceImg, 0, 0, previewCanvas.width, previewCanvas.height);
+        }
+
+        // --- 상호작용 로직 ---
+        overlays.onmousedown = (e) => {
+            if (isPlaying) return;
+            const rect = overlays.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            const handle = e.target.closest('.resize-handle');
+            if (handle) {
+                isInteraction = true;
+                interactionType = 'resize';
+                selectedIdx = parseInt(handle.dataset.idx);
+                startX = e.clientX;
+                startY = e.clientY;
+                initialSceneState = { ...scenes[selectedIdx] };
+                renderOverlays();
+                e.stopPropagation();
+                return;
+            }
+
+            const box = e.target.closest('.scene-box');
+            if (box) {
+                isInteraction = true;
+                interactionType = 'move';
+                selectedIdx = parseInt(box.dataset.idx);
+                startX = e.clientX;
+                startY = e.clientY;
+                initialSceneState = { ...scenes[selectedIdx] };
+                renderOverlays();
+                e.stopPropagation();
+                return;
+            }
+
+            isInteraction = true;
+            interactionType = 'create';
+            selectedIdx = -1;
+            startX = mouseX;
+            startY = mouseY;
+            renderOverlays();
+        };
+
+        window.onmousemove = (e) => {
+            if (!isInteraction) return;
+            const rect = overlays.getBoundingClientRect();
+            const curX = e.clientX - rect.left;
+            const curY = e.clientY - rect.top;
+            
+            const scaleX = sourceImg.width / previewCanvas.width;
+            const scaleY = sourceImg.height / previewCanvas.height;
+
+            if (interactionType === 'create') {
+                const w = curX - startX;
+                const h = w * (9 / 16);
+                drawPreview(); 
+                updateTempBox(startX, startY, w, h);
+            } 
+            else if (interactionType === 'move' && selectedIdx !== -1) {
+                const dx = (e.clientX - startX) * scaleX;
+                const dy = (e.clientY - startY) * scaleY;
+                scenes[selectedIdx].x = Math.max(0, Math.min(sourceImg.width - scenes[selectedIdx].w, initialSceneState.x + dx));
+                scenes[selectedIdx].y = Math.max(0, Math.min(sourceImg.height - scenes[selectedIdx].h, initialSceneState.y + dy));
+                renderOverlays();
+            } 
+            else if (interactionType === 'resize' && selectedIdx !== -1) {
+                const dw = (e.clientX - startX) * scaleX;
+                const newW = Math.max(100, initialSceneState.w + dw);
+                const newH = newW * (9 / 16);
+                if (initialSceneState.x + newW <= sourceImg.width && initialSceneState.y + newH <= sourceImg.height) {
+                    scenes[selectedIdx].w = newW;
+                    scenes[selectedIdx].h = newH;
+                }
+                renderOverlays();
+            }
+        };
+
+        window.onmouseup = (e) => {
+            if (!isInteraction) return;
+            if (interactionType === 'create') {
+                const rect = overlays.getBoundingClientRect();
+                const curX = e.clientX - rect.left;
+                const w = curX - startX;
+                if (Math.abs(w) > 40) {
+                    const scaleX = sourceImg.width / previewCanvas.width;
+                    const scaleY = sourceImg.height / previewCanvas.height;
+                    const h = w * (9 / 16);
+                    scenes.push({
+                        x: (w > 0 ? startX : startX + w) * scaleX,
+                        y: (h > 0 ? startY : startY + h) * scaleY,
+                        w: Math.abs(w) * scaleX,
+                        h: Math.abs(h) * scaleY
+                    });
+                }
+            }
+            isInteraction = false;
+            interactionType = 'none';
+            renderOverlays();
+        };
+
+        function updateTempBox(x, y, w, h) {
+            renderOverlays();
+            const el = document.createElement('div');
+            el.className = 'scene-box border-dashed border-blue-500 bg-blue-500/10 pointer-events-none';
+            el.style.left = (w > 0 ? x : x + w) + 'px';
+            el.style.top = (h > 0 ? y : y + h) + 'px';
+            el.style.width = Math.abs(w) + 'px';
+            el.style.height = Math.abs(h) + 'px';
+            overlays.appendChild(el);
+        }
+
+        function renderOverlays() {
+            overlays.innerHTML = '';
+            scenes.forEach((s, i) => {
+                const scaleX = previewCanvas.width / sourceImg.width;
+                const scaleY = previewCanvas.height / sourceImg.height;
+                const el = document.createElement('div');
+                el.className = `scene-box typewriter ${selectedIdx === i ? 'selected' : ''}`;
+                el.dataset.idx = i;
+                el.style.left = (s.x * scaleX) + 'px';
+                el.style.top = (s.y * scaleY) + 'px';
+                el.style.width = (s.w * scaleX) + 'px';
+                el.style.height = (s.h * scaleY) + 'px';
+                el.innerHTML = `<span class="bg-red-600 px-1.5 rounded-sm pointer-events-none text-xs">${i + 1}</span>`;
+                if (selectedIdx === i) {
+                    const handle = document.createElement('div');
+                    handle.className = 'resize-handle';
+                    handle.dataset.idx = i;
+                    el.appendChild(handle);
+                }
+                overlays.appendChild(el);
+            });
+        }
+
+        // --- 재생 및 애니메이션 엔진 ---
+        function startPlayback() {
+            if (scenes.length === 0) {
+                showModal("구역 없음", "드래그하여 조사 구역을 먼저 만드세요.");
+                return;
+            }
+            isPlaying = true;
+            currentSceneIdx = 0;
+            isTransitioning = false;
+            
+            // 지정한 첫 번째 구역의 좌표에서 정확히 시작
+            const first = scenes[0];
+            camX = first.x;
+            camY = first.y;
+            camScale = first.w / 1920; 
+
+            previewCanvas.classList.add('hidden');
+            renderCanvas.classList.remove('hidden');
+            overlays.classList.add('hidden');
+            
+            nextBtn.disabled = false;
+            playBtn.disabled = true;
+            document.getElementById('mode-text').innerText = "재생 중";
+            
+            if (hasAudio) {
+                mainAudio.currentTime = 0;
+                mainAudio.play();
+            }
+            
+            updateStatus("현장 수색 시퀀스 시작...");
+            animate();
+        }
+
+        function nextScene() {
+            if (currentSceneIdx >= scenes.length - 1) {
+                stopPlayback();
+                return;
+            }
+            isTransitioning = true;
+            transitionStartTime = performance.now();
+            startCamState = { x: camX, y: camY, scale: camScale };
+            currentSceneIdx++;
+            const target = scenes[currentSceneIdx];
+            targetCamState = { x: target.x, y: target.y, scale: target.w / 1920 };
+        }
+
+        function animate() {
+            // 안전 점검: 재생 중이 아니거나 인덱스가 존재하지 않으면 중단
+            if (!isPlaying || scenes.length === 0 || !scenes[currentSceneIdx]) {
+                if (isPlaying) stopPlayback();
+                return;
+            }
+            
+            animationFrame = requestAnimationFrame(animate);
+
+            if (isTransitioning) {
+                const now = performance.now();
+                let t = (now - transitionStartTime) / transitionDuration;
+                if (t >= 1) { 
+                    t = 1; 
+                    isTransitioning = false; 
+                    updateStatus(`${currentSceneIdx + 1}번 단서 정밀 조사 중...`);
+                }
+                const easedT = easeInOutQuint(t);
+                camX = lerp(startCamState.x, targetCamState.x, easedT);
+                camY = lerp(startCamState.y, targetCamState.y, easedT);
+                camScale = lerp(startCamState.scale, targetCamState.scale, easedT);
+            } else {
+                // 초정밀 Ken Burns 효과 (중심 기준 미세 줌인)
+                const zoomSpeed = 0.00008; 
+                const originalScale = scenes[currentSceneIdx].w / 1920;
+                const oldW = 1920 * camScale;
+                const oldH = 1080 * camScale;
+                camScale *= (1 - zoomSpeed);
+                // 지정 구역의 95%까지만 줌인 허용
+                if (camScale < originalScale * 0.95) camScale = originalScale * 0.95;
+                const newW = 1920 * camScale;
+                const newH = 1080 * camScale;
+                camX += (oldW - newW) / 2;
+                camY += (oldH - newH) / 2;
+            }
+            render();
+        }
+
+        function render() {
+            rCtx.clearRect(0, 0, renderCanvas.width, renderCanvas.height);
+            if (greenScreenActive) {
+                rCtx.fillStyle = '#00b140';
+                rCtx.fillRect(0, 0, renderCanvas.width, renderCanvas.height);
+            }
+            rCtx.drawImage(sourceImg, camX, camY, 1920 * camScale, 1080 * camScale, 0, 0, 1920, 1080);
+        }
+
+        function stopPlayback() {
+            isPlaying = false;
+            cancelAnimationFrame(animationFrame);
+            if (hasAudio) mainAudio.pause();
+            
+            previewCanvas.classList.remove('hidden');
+            renderCanvas.classList.add('hidden');
+            overlays.classList.remove('hidden');
+            
+            playBtn.disabled = false;
+            nextBtn.disabled = true;
+            document.getElementById('mode-text').innerText = "편집 모드";
+            updateStatus("수사 종료. 편집 화면으로 돌아갑니다.");
+            
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+            }
+        }
+
+        // --- 고화질 녹화 및 오디오 합성 ---
+        async function startRecording() {
+            if (scenes.length === 0) return;
+            recordedChunks = [];
+            
+            const canvasStream = renderCanvas.captureStream(60);
+            const tracks = [...canvasStream.getTracks()];
+            
+            if (hasAudio) {
+                try {
+                    const audioStream = mainAudio.captureStream ? mainAudio.captureStream() : mainAudio.mozCaptureStream();
+                    tracks.push(...audioStream.getAudioTracks());
+                } catch (e) {
+                    console.error("오디오 캡처 실패:", e);
+                }
+            }
+
+            const combinedStream = new MediaStream(tracks);
+            
+            mediaRecorder = new MediaRecorder(combinedStream, {
+                mimeType: 'video/webm;codecs=vp9',
+                videoBitsPerSecond: 30000000 
+            });
+
+            mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordedChunks.push(e.data); };
+            mediaRecorder.onstop = () => {
+                const blob = new Blob(recordedChunks, { type: 'video/webm' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `rendered_investigation_${Date.now()}.webm`;
+                a.click();
+                document.getElementById('recording-status').classList.add('hidden');
+            };
+
+            mediaRecorder.start();
+            document.getElementById('recording-status').classList.remove('hidden');
+            startPlayback();
+        }
+
+        // --- 이벤트 바인딩 ---
+        playBtn.onclick = startPlayback;
+        nextBtn.onclick = nextScene;
+        recordBtn.onclick = startRecording;
+        resetBtn.onclick = () => {
+            showConfirm("모든 지정 구역을 삭제하고 초기화하시겠습니까?", () => {
+                scenes = [];
+                selectedIdx = -1;
+                renderOverlays();
+                updateStatus("전체 초기화됨.");
+            });
+        };
+        toggleGreenScreen.onclick = () => {
+            greenScreenActive = !greenScreenActive;
+            toggleGreenScreen.innerText = `그린스크린: ${greenScreenActive ? 'ON' : 'OFF'}`;
+            toggleGreenScreen.classList.toggle('bg-green-600', greenScreenActive);
+        };
+    </script>
+</body>
+</html>
